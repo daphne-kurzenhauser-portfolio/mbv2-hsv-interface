@@ -1,22 +1,23 @@
-# mb2-template: MicroBit 2 Rust embedded project template
+# HSV interface on the micro::bit v2
 
-*[A version of this template as a [Github
-Template](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template)
-is available on the `main` branch of this repo.]*
+## Description
 
-To use this [`cargo-generate` template
-repository](https://cargo-generate.github.io/cargo-generate/):
+![Prototyping breadboard](PHOTO.jpg)
 
-1. Follow the instructions linked above to make a Git repo
-   for your project.
-   
-2. If needed, do the following to set up your tools:
+This application runs a simple physical interface that shows the principles of the HSV color space in effect.
+Pressing the buttons on the micro::bit's display will cycle between the H, S, and V attributes,
+and rotating a potentiometer will change the value of that attribute. The resulting color
+is displayed on an RGB LED.
 
-       rustup target add thumbv7em-none-eabihf
-       rustup component add llvm-tools
-       cargo install cargo-binutils
-       cargo install --locked probe-rs-tools
+## Build and run
+- To build the application without flashing: `cargo build --release` from repo root
+- To build the application and flash to the micro::bit: `cargo embed --release` from repo root
 
-3. Edit this `README.md`, the `Cargo.toml` and the stuff in
-   `src/` to get the names right and the code to do what you
-   need.
+## Implementation details
+
+Currently, the timing interrupt for each RGB pin is handled through a separate timer (`TIMER1`, `TIMER2`, and `TIMER3`). 
+This functions mostly fine, but is inefficient. Additionally, the current implementation allows for only one PWM frame per display frame, which causes issues due to the short length of a PWM frame conflicting with button bouncing and other such issues.
+
+## Attribution
+
+All code in the `hsv.rs` module is due by [Bart Massey](https://github.com/pdx-cs-rust-embedded/hsv).

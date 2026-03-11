@@ -2,6 +2,8 @@
 #![no_std]
 
 mod hsv;
+mod scheduler;
+use scheduler::PwmSchedule;
 
 use panic_rtt_target as _;
 use rtt_target::{rtt_init_print, rprintln};
@@ -54,44 +56,12 @@ const DISPLAY_VALUE: [[u8; 5]; 5] = [
 ];
 
 // Mutex locks for access to the LED pins and LED timers
-static LED_TIMER_R: LockMut<Timer<pac::TIMER1>> = LockMut::new();
-static LED_TIMER_G: LockMut<Timer<pac::TIMER2>> = LockMut::new();
-static LED_TIMER_B: LockMut<Timer<pac::TIMER3>> = LockMut::new();
-static LED_PIN_R:   LockMut<gpio::Pin<Output<PushPull>>> = LockMut::new();
-static LED_PIN_G:   LockMut<gpio::Pin<Output<PushPull>>> = LockMut::new();
-static LED_PIN_B:   LockMut<gpio::Pin<Output<PushPull>>> = LockMut::new();
+static LED_TIMER: LockMut<Timer<pac::TIMER1>> = LockMut::new();
+static PWM_SCHEDULE: LockMut<PwmSchedule> = LockMut::new();
 
-// Interrupt for TIMER1 (RED LED)
+// LED interrupt
 #[interrupt]
 fn TIMER1() {
-    LED_TIMER_R.with_lock(|led_timer_r| {
-        led_timer_r.reset_event();
-    });
-    LED_PIN_R.with_lock(|led_pin_r| {
-        led_pin_r.set_high().unwrap();
-    });
-}
-
-// Interrupt for TIMER2 (GREEN LED)
-#[interrupt]
-fn TIMER2() {
-    LED_TIMER_G.with_lock(|led_timer_g| {
-        led_timer_g.reset_event();
-    });
-    LED_PIN_G.with_lock(|led_pin_g| {
-        led_pin_g.set_high().unwrap();
-    });
-}
-
-// Interrupt for TIMER3 (BLUE LED)
-#[interrupt]
-fn TIMER3() {
-    LED_TIMER_B.with_lock(|led_timer_b| {
-        led_timer_b.reset_event();
-    });
-    LED_PIN_B.with_lock(|led_pin_b| {
-        led_pin_b.set_high().unwrap();
-    });
 }
 
 #[entry]
@@ -101,15 +71,9 @@ fn main() -> ! {
     let mut timer = Timer::new(board.TIMER0);
 
     // Configuring LED timers and pins
-    let mut led_timer_r = Timer::new(board.TIMER1);
-    let mut led_timer_g = Timer::new(board.TIMER2);
-    let mut led_timer_b = Timer::new(board.TIMER3);
-    led_timer_r.enable_interrupt();
-    led_timer_g.enable_interrupt();
-    led_timer_b.enable_interrupt();
-    LED_TIMER_R.init(led_timer_r);
-    LED_TIMER_G.init(led_timer_g);
-    LED_TIMER_B.init(led_timer_b);
+    let mut led_timer = Timer::new(board.TIMER1);
+    led_timer.enable_interrupt();
+    LED_TIMER.init(led_timer);
 
     let led_pin_r = board.edge.e08
         .into_push_pull_output(Level::High).degrade();
@@ -117,9 +81,6 @@ fn main() -> ! {
         .into_push_pull_output(Level::High).degrade();
     let led_pin_b = board.edge.e16
         .into_push_pull_output(Level::High).degrade();
-    LED_PIN_R.init(led_pin_r);
-    LED_PIN_G.init(led_pin_g);
-    LED_PIN_B.init(led_pin_b);
 
     // Displays and buttons
     let mut display = Display::new(board.display_pins);
@@ -140,14 +101,8 @@ fn main() -> ! {
     let mut pot_adc = Saadc::new(board.ADC, SaadcConfig::default());
     let mut pot_pin = board.edge.e02.into_pullup_input();
 
-    unsafe {
-        pac::NVIC::unmask(pac::Interrupt::TIMER1);
-        pac::NVIC::unmask(pac::Interrupt::TIMER2);
-        pac::NVIC::unmask(pac::Interrupt::TIMER3);
-    }
+    unsafe { pac::NVIC::unmask(pac::Interrupt::TIMER1); }
     pac::NVIC::unpend(pac::Interrupt::TIMER1);
-    pac::NVIC::unpend(pac::Interrupt::TIMER2);
-    pac::NVIC::unpend(pac::Interrupt::TIMER3);
     
     loop {
         if button_a.is_low().unwrap() {
@@ -174,30 +129,6 @@ fn main() -> ! {
         //rprintln!("Current HSV: ({}, {}, {})", hsv.h, hsv.s, hsv.v);
 
         // Color PWM ================
-        let r_interrupt_us = (rgb.r * PWM_STEP_COUNT * PWM_STEP_LENGTH_US) as u32;
-        let g_interrupt_us = (rgb.g * PWM_STEP_COUNT * PWM_STEP_LENGTH_US) as u32;
-        let b_interrupt_us = (rgb.b * PWM_STEP_COUNT * PWM_STEP_LENGTH_US) as u32;
-
-        // Turn on all LED pins
-        LED_PIN_R.with_lock(|led_pin_r| {
-            led_pin_r.set_low().unwrap();
-        });
-        LED_PIN_G.with_lock(|led_pin_g| {
-            led_pin_g.set_low().unwrap();
-        });
-        LED_PIN_B.with_lock(|led_pin_b| {
-            led_pin_b.set_low().unwrap();
-        });
-
-        LED_TIMER_R.with_lock(|led_timer_r| {
-            led_timer_r.start(r_interrupt_us);
-        });
-        LED_TIMER_G.with_lock(|led_timer_g| {
-            led_timer_g.start(g_interrupt_us);
-        });
-        LED_TIMER_B.with_lock(|led_timer_b| {
-            led_timer_b.start(b_interrupt_us);
-        });
 
         display.show(&mut timer, hsv_display_states[display_index], 10);
     }
